@@ -2,6 +2,31 @@
   "expo": {
     "name": "auri",
     "slug": "auri",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "backgroundColor": "#FFC400",
+    "icon": "./assets/icon.svg",
+    "plugins": [
+      "expo-sqlite",
+      "expo-font"
+    ],
+    "ios": {
+      "backgroundColor": "#FFC400"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFC400"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "splash": {
+        "image": "./assets/icon.svg",
+        "resizeMode": "contain",
+        "backgroundColor": "#FFC400"
+      }
+    }
   }
 }

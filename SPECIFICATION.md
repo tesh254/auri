@@ -10,6 +10,7 @@ ComicVault provides a seamless experience for comic enthusiasts to import, read,
 Expo Bare Workflow: A development approach allowing native module integration while leveraging Expo's build tools.
 React Context: State management approach for managing app-wide data like library and progress.
 AsyncStorage: @react-native-async-storage/async-storage for persistent key-value storage.
+Squircle: A shape with rounded corners, flatter than a circle but smoother than a square.
 
 2. System Overview
 2.1 System Architecture
@@ -57,13 +58,13 @@ Lazy loading for pages with expo-image caching to handle large files efficiently
 3.2 Comic Library Management
 
 FR2.1: Import Comics.
-Use expo-document-picker to select .CBR/.CBZ files from device storage (e.g., Downloads, Documents).
+Use expo-document-picker to select .CBR/.CBZ files from device storage (e.g., Downloads, Documents) via a file picker toggled by the plus icon.
 Extract metadata (title, author, issue number, cover image) via react-native-unarchive; default to file name and first page if unavailable.
 Store metadata in expo-sqlite.
 
 
 FR2.2: Library View.
-Display comics in a grid/list, sortable by title, recently read, or added date.
+Display all comics on the device in a grid/list, sorted by title, recently read, or added date.
 Show cover thumbnail, title, progress bar (e.g., "50% read"), and last page read per comic.
 Include search functionality for title/keyword filtering.
 Provide delete/archive options.
@@ -74,20 +75,25 @@ Provide delete/archive options.
 
 FR3.1: Auto-save reading progress (current page, percentage) using @react-native-async-storage/async-storage.
 FR3.2: Resume reading from the last page.
-FR3.3: Display a "Continue Reading" carousel on the home screen with recently opened comics and resume buttons.
+FR3.3: Display a "Continue Reading" section on the home screen for currently reading comics with quick resume buttons.
 
 3.4 User Interface and Animations
 
 FR4.1: UI Design.
 Modern theme with dark mode toggle (React Native Appearance API).
-Home screen: Library overview, continue reading carousel, add comic button.
-Navigation: Bottom tab bar (Home, Library, Settings).
+Home screen: Displays currently reading comics in a "Continue Reading" carousel, with an add comic button (plus icon).
+Navigation: Floating bottom tab bar with no background, containing three items:
+Home Icon: Fully rounded button, navigates to the home screen for currently reading comics.
+Plus Icon: Larger squircle-shaped button, slightly elevated (positioned above the other two), toggles expo-document-picker for adding comics.
+Library Icon: Fully rounded button, navigates to the library screen showing all comics on the device.
+
+
 
 
 FR4.2: Animations.
 Use react-native-reanimated and react-native-gesture-handler for fluid interactions (list scrolling, modals, page turns).
 Achieve 60 FPS with optimized image loading via expo-image.
-Implement fade-in screen transitions and spring animations for buttons/menus.
+Implement fade-in screen transitions and spring animations for buttons/menus using react-native-reanimated.
 
 
 FR4.3: Accessibility.
@@ -140,7 +146,7 @@ NFR4.1: Unit tests for core functions (file extraction with react-native-unarchi
 Iterative Development:
 Core reading functionality (file extraction, page display, navigation).
 Library management (import, metadata, grid/list view).
-Progress tracking and UI polish (animations, settings).
+Progress tracking and UI polish (floating tab bar, animations, settings).
 
 
 State Management: React Context API for library and progress state.
@@ -157,3 +163,4 @@ Load/display comics in <5 seconds on mid-range devices.
 Smooth navigation and animations (60 FPS) using react-native-reanimated.
 Persistent progress via @react-native-async-storage/async-storage.
 Manage 100+ comics without performance issues.
+Floating bottom tab bar with three items (Home, Plus, Library) styled as specified: Home and Library fully rounded, Plus as a larger squircle and slightly elevated.
