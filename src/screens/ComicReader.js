@@ -197,7 +197,7 @@ const ComicReader = ({ route }) => {
   const handlePageChange = (newPage) => {
     if (newPage >= 0 && newPage < pages.length) {
       setCurrentPage(newPage);
-
+      
       // Calculate progress percentage
       const progress = (newPage / (pages.length - 1)) * 100;
       updateReadingProgress(comic.id, progress);

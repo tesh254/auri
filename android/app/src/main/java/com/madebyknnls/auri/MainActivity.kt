@@ -1,4 +1,4 @@
-package com.auri
+package com.madebyknnls.auri
 
 import android.os.Build
 import android.os.Bundle

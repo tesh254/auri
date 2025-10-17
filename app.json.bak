@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "auri",
+    "slug": "auri",
+    "version": "1.0.0",
+    "backgroundColor": "#FFC400",
+    "icon": "./assets/icon.svg",
+    "android": {
+      "icon": "./assets/icon.png"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-font"
+    ],
+    "ios": {
+      "backgroundColor": "#FFC400",
+      "bundleIdentifier": "com.madebyknnls.auri"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFC400"
+      },
+      "buildType": "apk",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "splash": {
+        "image": "./assets/icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#FFC400"
+      },
+      "package": "com.madebyknnls.auri"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "11455103-fd37-435a-9956-2cbae369203f"
+      }
+    }
+  }
+}
