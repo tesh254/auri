@@ -314,11 +314,49 @@ export const ComicProvider = ({ children }) => {
     );
     
     await saveComics(updatedComics, state.comicDetails);
+    
+    // Automatically remove bookmarks when comic reaches 100% completion
+    if (progress >= 100 && state.bookmarks[comicId] && state.bookmarks[comicId].length > 0) {
+      const updatedBookmarks = { ...state.bookmarks };
+      delete updatedBookmarks[comicId];
+      
+      await AsyncStorage.setItem('bookmarks', JSON.stringify(updatedBookmarks));
+      dispatch({ type: actionTypes.SET_BOOKMARKS, payload: updatedBookmarks });
+    }
   };
 
   // Get reading progress for a comic
   const getReadingProgress = (comicId) => {
     return state.readingProgress[comicId] || 0;
+  };
+
+  // Get recently read comics (sorted by most recent reading activity, excluding 100% read)
+  const getRecentlyReadComics = () => {
+    return state.comics
+      .filter(comic => comic.lastReadDate && comic.progress > 0 && comic.progress < 100)
+      .sort((a, b) => new Date(b.lastReadDate) - new Date(a.lastReadDate));
+  };
+
+  // Get completed comics (100% read)
+  const getCompletedComics = () => {
+    return state.comics
+      .filter(comic => comic.progress >= 100)
+      .sort((a, b) => new Date(b.lastReadDate || b.addedDate) - new Date(a.lastReadDate || a.addedDate));
+  };
+
+  // Get main comics (all comics excluding those in other priority sections)
+  const getMainComics = () => {
+    const recentlyReadIds = new Set(getRecentlyReadComics().map(comic => comic.id));
+    const bookmarkedIds = new Set(getBookmarkedComics().map(comic => comic.id));
+    const completedIds = new Set(getCompletedComics().map(comic => comic.id));
+    
+    return state.comics
+      .filter(comic => 
+        !recentlyReadIds.has(comic.id) && 
+        !bookmarkedIds.has(comic.id) && 
+        !completedIds.has(comic.id)
+      )
+      .sort((a, b) => new Date(b.addedDate) - new Date(a.addedDate));
   };
 
   // Get comics currently being read (progress > 0 and < 100)
@@ -390,6 +428,21 @@ export const ComicProvider = ({ children }) => {
     return bookmarks.includes(pageIndex);
   };
 
+  // Get comics that have bookmarks
+  const getBookmarkedComics = () => {
+    const bookmarkedComicIds = Object.keys(state.bookmarks).filter(
+      comicId => state.bookmarks[comicId] && state.bookmarks[comicId].length > 0
+    );
+    
+    return state.comics.filter(comic => bookmarkedComicIds.includes(comic.id));
+  };
+
+  // Check if a comic has any bookmarks
+  const hasBookmarks = (comicId) => {
+    const bookmarks = state.bookmarks[comicId] || [];
+    return bookmarks.length > 0;
+  };
+
   const value = {
     ...state,
     addComic,
@@ -397,11 +450,16 @@ export const ComicProvider = ({ children }) => {
     updateReadingProgress,
     getReadingProgress,
     getCurrentlyReadingComics,
+    getRecentlyReadComics,
+    getCompletedComics,
+    getMainComics,
     getRecentlyAddedComics,
     setCoverImage, // Expose setCoverImage
     toggleBookmark,
     getBookmarksForComic,
     isPageBookmarked,
+    getBookmarkedComics,
+    hasBookmarks,
   };
 
   return (

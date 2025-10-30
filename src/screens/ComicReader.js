@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   Dimensions,
   TouchableOpacity,
   Alert,
-  FlatList,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -18,12 +17,13 @@ import Animated, {
   runOnJS,
   withRepeat,
 } from "react-native-reanimated";
-import { Icon, Appbar, FAB } from "react-native-paper";
+import { Icon } from "react-native-paper";
 import { useComicContext } from "../../context/ComicContext";
 import { useNavigation } from "@react-navigation/native";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { getImageFiles } from "../services/ComicService";
 import { LinearGradient } from "expo-linear-gradient";
+import Carousel from 'react-native-reanimated-carousel';
 
 import { SvgXml } from "react-native-svg";
 
@@ -62,9 +62,67 @@ const PulsingIcon = () => {
   );
 };
 
+const CarouselItem = ({ item, onZoom }) => {
+  const scale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const lastOffset = useSharedValue({ x: 0, y: 0 });
+  const lastScale = useSharedValue(1);
+
+  const pinchGesture = Gesture.Pinch()
+    .onStart(() => {
+      runOnJS(onZoom)(true);
+    })
+    .onUpdate((event) => {
+      const newScale = Math.max(1, Math.min(event.scale * lastScale.value, 3));
+      scale.value = newScale;
+    })
+    .onEnd((event) => {
+      lastScale.value = scale.value;
+      if (scale.value === 1) {
+        runOnJS(onZoom)(false);
+      }
+    });
+
+  const panGesture = Gesture.Pan()
+    .enabled(scale.value > 1)
+    .onUpdate((event) => {
+      if (scale.value > 1) {
+        translateX.value = lastOffset.value.x + event.translationX;
+        translateY.value = lastOffset.value.y + event.translationY;
+      }
+    })
+    .onEnd(() => {
+      lastOffset.value = { x: translateX.value, y: translateY.value };
+    });
+
+  const animatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+        { scale: scale.value },
+      ],
+    };
+  });
+
+  return (
+    <GestureDetector gesture={Gesture.Simultaneous(pinchGesture, panGesture)}>
+      <Animated.View style={[styles.pageContentContainer, animatedStyle]}>
+        <Image
+          source={{ uri: item.uri }}
+          style={styles.pageImage}
+          resizeMode="contain"
+        />
+      </Animated.View>
+    </GestureDetector>
+  );
+};
+
 const ComicReader = ({ route }) => {
   const { comic: basicComicInfo } = route.params;
   const {
+    comics,
     comicDetails,
     updateReadingProgress,
     getReadingProgress,
@@ -72,40 +130,43 @@ const ComicReader = ({ route }) => {
     toggleBookmark,
     isPageBookmarked,
   } = useComicContext();
+  
+  // Use basicComicInfo.id as the stable comic ID for reading progress
+  const comicId = basicComicInfo.id;
+  
+  // Get the updated comic data from the comics array for cover image, but use basicComicInfo as base
+  const updatedComicInfo = comics.find(c => c.id === comicId);
   const comic = {
     ...basicComicInfo,
-    ...(comicDetails[basicComicInfo.id] || {}),
+    ...(comicDetails[comicId] || {}),
+    // Only add coverImage if we found the updated comic info
+    ...(updatedComicInfo && updatedComicInfo.coverImage ? { coverImage: updatedComicInfo.coverImage } : {}),
   };
   const navigation = useNavigation();
+  const carouselRef = useRef(null);
 
   const [currentPage, setCurrentPage] = useState(0);
-  const [preloadedImages, setPreloadedImages] = useState({});
   const [pages, setPages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [uiVisible, setUiVisible] = useState(true);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [initialPageLoaded, setInitialPageLoaded] = useState(false);
 
   const headerOpacity = useSharedValue(1);
   const bottomBarOpacity = useSharedValue(1);
-
-  const translateX = useSharedValue(0);
-  const scale = useSharedValue(1);
-  const lastOffset = useSharedValue({ x: 0, y: 0 });
-  const lastScale = useSharedValue(1);
-  const translateY = useSharedValue(0);
 
   useEffect(() => {
     let headerTimeout;
     let bottomBarTimeout;
 
     if (uiVisible) {
-      // Make both header and bottom bar disappear at the same time
       headerTimeout = setTimeout(() => {
         headerOpacity.value = withTiming(0);
       }, 5000);
 
       bottomBarTimeout = setTimeout(() => {
         bottomBarOpacity.value = withTiming(0);
-      }, 5000); // Changed from 10000 to 5000 to match header
+      }, 5000);
     } else {
       headerOpacity.value = withTiming(1);
       bottomBarOpacity.value = withTiming(1);
@@ -119,58 +180,28 @@ const ComicReader = ({ route }) => {
 
   useEffect(() => {
     loadComicPages();
-    loadReadingProgress();
-
-    // Set initial orientation
     ScreenOrientation.unlockAsync();
 
     return () => {
-      // Clean up when component unmounts
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT);
     };
-  }, [comic]);
+  }, [comicId]); // Use stable comicId instead of comic.id
 
-  // Preload images around current page
   useEffect(() => {
-    if (pages.length > 0) {
-      const preloadRange = 5; // Preload 5 images before and after current page
-      const start = Math.max(0, currentPage - preloadRange);
-      const end = Math.min(pages.length - 1, currentPage + preloadRange);
-
-      // Preload images in the range
-      for (let i = start; i <= end; i++) {
-        if (!preloadedImages[pages[i].uri]) {
-          // Use React Native's Image.prefetch to preload
-          Image.prefetch(pages[i].uri)
-            .then(() => {
-              setPreloadedImages((prev) => ({
-                ...prev,
-                [pages[i].uri]: true,
-              }));
-            })
-            .catch(() => {
-              setPreloadedImages((prev) => ({
-                ...prev,
-                [pages[i].uri]: "error", // Mark as error state
-              }));
-            });
-        }
-      }
+    if (pages.length > 0 && !initialPageLoaded) {
+      loadReadingProgress();
     }
-  }, [currentPage, pages]);
+  }, [pages, initialPageLoaded]);
 
-  // Load comic pages
   const loadComicPages = async () => {
     try {
       setIsLoading(true);
-
       if (comic.pages && comic.pages.length > 0) {
         setPages(comic.pages);
       } else if (comic.extractedDir) {
-        // If pages are not in the comic object, try to load them from the extracted directory
         const imageFiles = await getImageFiles(comic.extractedDir);
         const pagesFromDir = imageFiles.map((file, index) => ({
-          id: `${comic.id}_page_${index}`,
+          id: `${comicId}_page_${index}`, // Use stable comicId
           uri: file.uri,
           fileName: file.name,
         }));
@@ -184,110 +215,42 @@ const ComicReader = ({ route }) => {
     }
   };
 
-  // Load reading progress for this comic
   const loadReadingProgress = () => {
-    const progress = getReadingProgress(comic.id);
+    const progress = getReadingProgress(comicId);
     if (progress > 0 && pages.length > 0) {
-      const pageAtProgress = Math.floor((progress / 100) * pages.length);
+      const pageAtProgress = Math.floor((progress / 100) * (pages.length - 1));
       setCurrentPage(pageAtProgress);
+      // Use a longer timeout and ensure the carousel is ready
+      setTimeout(() => {
+        if (carouselRef.current) {
+          carouselRef.current.scrollTo({ index: pageAtProgress, animated: false });
+        }
+        setInitialPageLoaded(true);
+      }, 200);
+    } else {
+      setInitialPageLoaded(true);
     }
   };
 
-  // Handle page change and save progress
   const handlePageChange = (newPage) => {
     if (newPage >= 0 && newPage < pages.length) {
       setCurrentPage(newPage);
-      
-      // Calculate progress percentage
       const progress = (newPage / (pages.length - 1)) * 100;
-      updateReadingProgress(comic.id, progress);
+      updateReadingProgress(comicId, progress); // Use stable comicId
     }
   };
 
-  const onSwipe = (direction) => {
-    if (direction === "left") {
-      if (currentPage < pages.length - 1) {
-        handlePageChange(currentPage + 1);
-      }
-    } else {
-      if (currentPage > 0) {
-        handlePageChange(currentPage - 1);
-      }
-    }
-  };
-
-  // Navigate to next page
   const goToNextPage = () => {
     if (currentPage < pages.length - 1) {
-      handlePageChange(currentPage + 1);
-    } else {
-      Alert.alert("End of Comic", "You have reached the end of this comic!");
+      carouselRef.current.next();
     }
   };
 
-  // Navigate to previous page
   const goToPrevPage = () => {
     if (currentPage > 0) {
-      handlePageChange(currentPage - 1);
+      carouselRef.current.prev();
     }
   };
-
-  // Handle swipe gesture for page navigation
-  const panGesture = Gesture.Pan()
-    .onBegin(() => {
-      "worklet";
-    })
-    .onUpdate((event) => {
-      "worklet";
-      if (scale.value === 1) {
-        // Only allow horizontal movement when not zoomed in
-        translateX.value = lastOffset.value.x + event.translationX;
-      } else {
-        // When zoomed, allow panning in both directions
-        translateX.value = lastOffset.value.x + event.translationX;
-        translateY.value = lastOffset.value.y + event.translationY;
-      }
-    })
-    .onEnd(() => {
-      "worklet";
-      if (scale.value === 1) {
-        // Handle page turn based on horizontal movement
-        if (Math.abs(translateX.value) > screenWidth * 0.2) {
-          const direction = translateX.value < 0 ? "left" : "right";
-          // Reset position immediately after triggering page change
-          translateX.value = 0;
-          lastOffset.value = { x: 0, y: 0 };
-          runOnJS(onSwipe)(direction);
-        } else {
-          // If not enough movement, return to original position with animation
-          translateX.value = withSpring(0, { damping: 20, stiffness: 100 });
-          lastOffset.value = { x: 0, y: 0 };
-        }
-      } else {
-        // When zoomed, just reset to current position after panning
-        lastOffset.value = { x: translateX.value, y: translateY.value };
-      }
-    });
-
-  const pinchGesture = Gesture.Pinch()
-    .onUpdate((event) => {
-      "worklet";
-      scale.value = Math.max(1, Math.min(event.scale * lastScale.value, 3));
-    })
-    .onEnd(() => {
-      "worklet";
-      lastScale.value = scale.value;
-    });
-
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [
-        { translateX: translateX.value },
-        { translateY: translateY.value },
-        { scale: scale.value },
-      ],
-    };
-  });
 
   const headerAnimatedStyle = useAnimatedStyle(() => {
     return {
@@ -301,10 +264,6 @@ const ComicReader = ({ route }) => {
     };
   });
 
-  // Calculate progress percentage
-  const progressPercentage =
-    pages.length > 0 ? Math.round((currentPage / (pages.length - 1)) * 100) : 0;
-
   if (isLoading || pages.length === 0) {
     return (
       <View style={styles.loadingContainer}>
@@ -315,11 +274,9 @@ const ComicReader = ({ route }) => {
 
   return (
     <View style={styles.container}>
-      {/* App Logo - Always visible */}
       <View style={styles.logoContainer}>
-        <SvgXml xml={appLogoSvg} width={50} height={50} />
+        <SvgXml xml={appLogoSvg} width={Math.min(screenWidth * 0.12, 50)} height={Math.min(screenWidth * 0.12, 50)} />
       </View>
-      {/* Back Button */}
       <Animated.View style={[styles.backButtonContainer, headerAnimatedStyle]}>
         <TouchableOpacity
           style={styles.backButton}
@@ -329,7 +286,6 @@ const ComicReader = ({ route }) => {
         </TouchableOpacity>
       </Animated.View>
 
-      {/* Comic Page Display */}
       <View style={styles.pageContainer}>
         <LinearGradient
           colors={[
@@ -340,54 +296,37 @@ const ComicReader = ({ route }) => {
           ]}
           style={styles.gradient}
         />
-        <GestureDetector
-          gesture={Gesture.Simultaneous(panGesture, pinchGesture)}
-        >
-          <Animated.View
-            style={[styles.pageContentContainer, animatedStyle]}
-            renderToHardwareTextureAndroid={true}
-            shouldRasterizeIOS={true}
-            removeClippedSubviews={false}
-          >
-            <Image
-              source={{ uri: pages[currentPage]?.uri }}
-              style={[styles.pageImage, { overflow: "visible" }]}
-              resizeMode="contain"
-              onError={(error) => console.log("Image load error:", error)}
-              onLoad={() => {}}
-            />
-          </Animated.View>
-        </GestureDetector>
+        <Carousel
+          ref={carouselRef}
+          loop={false}
+          width={screenWidth}
+          height={screenHeight}
+          windowSize={1}
+          data={pages}
+          defaultIndex={currentPage}
+          onSnapToItem={(index) => handlePageChange(index)}
+          enabled={!isZoomed}
+          style={{ backgroundColor: '#450693' }}
+          renderItem={({ item }) => (
+            <CarouselItem item={item} onZoom={setIsZoomed} />
+          )}
+        />
+        <View style={styles.navigationContainer} pointerEvents="box-none">
+          <TouchableOpacity style={styles.navButton} onPress={goToPrevPage} />
+          <TouchableOpacity style={styles.navButton} onPress={goToNextPage} />
+        </View>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          onPress={() => setUiVisible(!uiVisible)}
+        />
       </View>
 
-      <TouchableOpacity
-        style={StyleSheet.absoluteFill}
-        onPress={() => setUiVisible(!uiVisible)}
-      />
-
       <Animated.View style={[styles.bottomBar, bottomBarAnimatedStyle]}>
-        <View style={styles.squircleRectangle}>
-          <TouchableOpacity onPress={goToPrevPage} disabled={currentPage === 0}>
-            <Icon source="chevron-left" size={32} color="black" />
-          </TouchableOpacity>
-
-          <Text style={[styles.pageCounter, { color: "black" }]}>
-            {currentPage + 1} / {pages.length}
-          </Text>
-
-          <TouchableOpacity
-            onPress={goToNextPage}
-            disabled={currentPage === pages.length - 1}
-          >
-            <Icon source="chevron-right" size={32} color="black" />
-          </TouchableOpacity>
-        </View>
-
         <View style={styles.squircle}>
           <TouchableOpacity
             onPress={() => {
               if (pages[currentPage]) {
-                setCoverImage(comic.id, pages[currentPage].uri);
+                setCoverImage(comicId, pages[currentPage].uri); // Use stable comicId
                 Alert.alert(
                   "Cover Image Set",
                   "This page is now the cover for your comic."
@@ -407,47 +346,41 @@ const ComicReader = ({ route }) => {
           </TouchableOpacity>
         </View>
 
+        <View style={styles.squircleRectangle}>
+          <Text style={[styles.pageCounter, { color: "black" }]}>
+            {currentPage + 1} / {pages.length}
+          </Text>
+        </View>
+
         <View
           style={[
             styles.squircle,
             {
-              backgroundColor: isPageBookmarked(comic.id, currentPage)
+              backgroundColor: isPageBookmarked(comicId, currentPage) // Use stable comicId
                 ? "#FFC400"
                 : "white",
             },
           ]}
         >
           <TouchableOpacity
-            onPress={() => toggleBookmark(comic.id, currentPage)}
+            onPress={() => toggleBookmark(comicId, currentPage)} // Use stable comicId
           >
             <Icon
               source={
-                isPageBookmarked(comic.id, currentPage)
+                isPageBookmarked(comicId, currentPage) // Use stable comicId
                   ? "bookmark"
                   : "bookmark-outline"
               }
               size={24}
               color={
-                isPageBookmarked(comic.id, currentPage) ? "#450693" : "black"
+                isPageBookmarked(comicId, currentPage) // Use stable comicId
+                  ? "#450693"
+                  : "black"
               }
             />
           </TouchableOpacity>
         </View>
       </Animated.View>
-
-      {/* Floating Action Button to set cover image - HIDDEN as requested */}
-      {/* {uiVisible && (
-        <FAB
-          style={styles.fab}
-          icon="image-plus"
-          onPress={() => {
-            if (pages[currentPage]) {
-              setCoverImage(comic.id, pages[currentPage].uri);
-              Alert.alert('Cover Image Set', 'This page is now the cover for your comic.');
-            }
-          }}
-        />
-      )} */}
     </View>
   );
 };
@@ -459,9 +392,11 @@ const styles = StyleSheet.create({
   },
   logoContainer: {
     position: "absolute",
-    top: 50, // Same as back button
-    left: "50%",
-    marginLeft: -25, // Center the logo (assuming 50px width)
+    top: 50,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    justifyContent: "center",
     zIndex: 10,
   },
   loadingContainer: {
@@ -470,58 +405,34 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#FFC400",
   },
-  topBar: {
-    backgroundColor: "rgba(0,0,0,0.7)",
-  },
   pageContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#450693", // Changed background to match requested color
+    backgroundColor: "#450693",
   },
   gradient: {
     ...StyleSheet.absoluteFillObject,
   },
-  nightMode: {
-    backgroundColor: "#222",
-  },
   pageImage: {
     width: screenWidth,
     height: screenHeight,
-    backfaceVisibility: "hidden", // Prevent flickering during transformations
-    overflow: "visible",
   },
   pageContentContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#450693", // Ensure consistent background during animations
-    overflow: "hidden", // Contain the image during transformations
+    backgroundColor: "#450693",
   },
-  doublePageContainer: {
-    flexDirection: "row",
-    width: screenWidth,
-    height: screenHeight,
-  },
-  halfPageImage: {
-    width: screenWidth / 2,
-    height: screenHeight,
-    backfaceVisibility: "hidden",
-  },
-  doublePageContainer: {
-    flexDirection: "row",
-    width: screenWidth * 2,
-    height: screenHeight,
-  },
-
   bottomBar: {
     position: "absolute",
     bottom: 20,
     left: 0,
     right: 0,
     flexDirection: "row",
-    justifyContent: "space-evenly",
+    justifyContent: "space-between",
     alignItems: "center",
+    paddingHorizontal: 20,
   },
   squircle: {
     width: 50,
@@ -539,9 +450,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     height: 50,
   },
-  disabledButton: {
-    opacity: 0.3,
-  },
   pageCounter: {
     color: "white",
     fontSize: 16,
@@ -550,23 +458,31 @@ const styles = StyleSheet.create({
   },
   backButtonContainer: {
     position: "absolute",
-    top: 50, // Standard top padding
+    top: 50,
     left: 16,
     zIndex: 10,
   },
   backButton: {
     width: 50,
     height: 50,
-    borderRadius: 20, // Squircle shape, similar to plus button
+    borderRadius: 20,
     backgroundColor: "#FFC400",
     justifyContent: "center",
     alignItems: "center",
   },
-  fab: {
-    position: "absolute",
-    margin: 16,
+  navigationContainer: {
+    position: 'absolute',
+    top: 80, // Adjust this value to not cover the top bar
+    bottom: 80, // Adjust this value to not cover the bottom bar
+    left: 0,
     right: 0,
-    top: screenHeight / 2 - 28, // Center vertically
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    zIndex: 10, // Make sure it's on top
+  },
+  navButton: {
+    width: '25%',
+    height: '100%',
   },
 });
 

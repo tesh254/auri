@@ -1,0 +1,160 @@
+# filename: auri.yml
+name: auri
+description: Auri project-level workflow configuration
+
+pre_checks:
+  - command: "which pnpm"
+    description: "Verify pnpm is available"
+  - command: "test -f package.json"
+    description: "Verify package.json exists"
+  - command: "which eas"
+    description: "Verify eas is available"
+
+steps:
+  - command: "pnpm install"
+    description: "Install project dependencies"
+  - command: "pnpm run android"
+    description: "Run android app in development"
+
+actions:
+  build_aab:
+    description: "Build aab version of the application (only if version changed)"
+    command: |
+      bash -lc '
+      set -euo pipefail
+      PKG="package.json"
+
+      if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "Error: Not inside a git repository." >&2
+        exit 2
+      fi
+
+      if [[ ! -f "$PKG" ]]; then
+        echo "Error: $PKG not found." >&2
+        exit 3
+      fi
+
+      # Determine previous commit (handles initial commit)
+      if git rev-parse HEAD^ >/dev/null 2>&1; then
+        PREV_REF="HEAD^"
+      else
+        echo "No previous commit found; treating version as changed."
+        VERSION_CHANGED=1
+      fi
+
+      # Functions to get version
+      get_version_from_file() {
+        local file_path="$1"
+        if command -v jq >/dev/null 2>&1; then
+          jq -r ".version // empty" "$file_path"
+        else
+          grep -oE "\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" "$file_path" | head -n1 | sed -E "s/.*\"version\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\\1/"
+        fi
+      }
+
+      get_version_from_git() {
+        local git_ref="$1"
+        if command -v jq >/dev/null 2>&1; then
+          git show "${git_ref}:${PKG}" | jq -r ".version // empty"
+        else
+          git show "${git_ref}:${PKG}" | grep -oE "\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" | head -n1 | sed -E "s/.*\"version\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\\1/"
+        fi
+      }
+
+      CURRENT_VERSION=$(get_version_from_file "$PKG" || true)
+      if [[ -z "${CURRENT_VERSION}" ]]; then
+        echo "Error: Current $PKG has no version field." >&2
+        exit 4
+      fi
+
+      if [[ -z "${VERSION_CHANGED:-}" ]]; then
+        PREVIOUS_VERSION=$(get_version_from_git "$PREV_REF" || true)
+        if [[ -z "${PREVIOUS_VERSION}" ]]; then
+          echo "Previous commit lacks package.json or version; treating as changed."
+          VERSION_CHANGED=1
+        elif [[ "$CURRENT_VERSION" == "$PREVIOUS_VERSION" ]]; then
+          echo "Version unchanged: ${CURRENT_VERSION} (same as previous commit). Exiting with code 1."
+          exit 1
+        else
+          echo "Version changed: ${PREVIOUS_VERSION} -> ${CURRENT_VERSION}."
+          VERSION_CHANGED=1
+        fi
+      fi
+
+      echo "Proceeding to build with EAS (version changed)."
+      eas build --platform android --profile production
+      '
+  build_apk:
+    description: "Build preview apk version of the application (only if version changed)"
+    command: |
+      bash -lc '
+      set -euo pipefail
+      PKG="package.json"
+
+      if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "Error: Not inside a git repository." >&2
+        exit 2
+      fi
+
+      if [[ ! -f "$PKG" ]]; then
+        echo "Error: $PKG not found." >&2
+        exit 3
+      fi
+
+      # Determine previous commit (handles initial commit)
+      if git rev-parse HEAD^ >/dev/null 2>&1; then
+        PREV_REF="HEAD^"
+      else
+        echo "No previous commit found; treating version as changed."
+        VERSION_CHANGED=1
+      fi
+
+      # Functions to get version
+      get_version_from_file() {
+        local file_path="$1"
+        if command -v jq >/dev/null 2>&1; then
+          jq -r ".version // empty" "$file_path"
+        else
+          grep -oE "\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" "$file_path" | head -n1 | sed -E "s/.*\"version\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\\1/"
+        fi
+      }
+
+      get_version_from_git() {
+        local git_ref="$1"
+        if command -v jq >/dev/null 2>&1; then
+          git show "${git_ref}:${PKG}" | jq -r ".version // empty"
+        else
+          git show "${git_ref}:${PKG}" | grep -oE "\"version\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" | head -n1 | sed -E "s/.*\"version\"[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\\1/"
+        fi
+      }
+
+      CURRENT_VERSION=$(get_version_from_file "$PKG" || true)
+      if [[ -z "${CURRENT_VERSION}" ]]; then
+        echo "Error: Current $PKG has no version field." >&2
+        exit 4
+      fi
+
+      if [[ -z "${VERSION_CHANGED:-}" ]]; then
+        PREVIOUS_VERSION=$(get_version_from_git "$PREV_REF" || true)
+        if [[ -z "${PREVIOUS_VERSION}" ]]; then
+          echo "Previous commit lacks package.json or version; treating as changed."
+          VERSION_CHANGED=1
+        elif [[ "$CURRENT_VERSION" == "$PREVIOUS_VERSION" ]]; then
+          echo "Version unchanged: ${CURRENT_VERSION} (same as previous commit). Exiting with code 1."
+          exit 1
+        else
+          echo "Version changed: ${PREVIOUS_VERSION} -> ${CURRENT_VERSION}."
+          VERSION_CHANGED=1
+        fi
+      fi
+
+      echo "Proceeding to build with EAS (version changed)."
+      eas build --platform android --profile preview
+      '
+config:
+  variables:
+    environment:
+      - "required"
+  store_variables: false
+
+use_vault: true

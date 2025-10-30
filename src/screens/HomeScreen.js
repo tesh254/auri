@@ -22,12 +22,21 @@ const fallbackSvg = `
 `;
 
 const HomeScreen = () => {
-  const { getCurrentlyReadingComics, getRecentlyAddedComics, deleteComic } = useComicContext();
+  const { 
+    getRecentlyReadComics, 
+    getBookmarkedComics, 
+    getMainComics, 
+    getCompletedComics, 
+    hasBookmarks, 
+    deleteComic 
+  } = useComicContext();
   const navigation = useNavigation();
   const isFocused = useIsFocused(); // Add this line
   
-  const [currentlyReading, setCurrentlyReading] = useState([]);
-  const [recentlyAdded, setRecentlyAdded] = useState([]);
+  const [recentlyRead, setRecentlyRead] = useState([]);
+  const [bookmarkedComics, setBookmarkedComics] = useState([]);
+  const [mainComics, setMainComics] = useState([]);
+  const [completedComics, setCompletedComics] = useState([]);
 
   const insets = useSafeAreaInsets();
 
@@ -38,24 +47,55 @@ const HomeScreen = () => {
   }, [isFocused]); // Add isFocused to the dependency array
 
   const loadComics = async () => {
-    const readingComics = await getCurrentlyReadingComics();
-    const addedComics = getRecentlyAddedComics();
+    const recentlyReadData = getRecentlyReadComics();
+    const bookmarkedData = getBookmarkedComics();
+    const mainComicsData = getMainComics();
+    const completedData = getCompletedComics();
     
-    setCurrentlyReading(readingComics);
-    setRecentlyAdded(addedComics);
+    setRecentlyRead(recentlyReadData);
+    setBookmarkedComics(bookmarkedData);
+    setMainComics(mainComicsData);
+    setCompletedComics(completedData);
   };
 
     const sections = [];
-  if (currentlyReading.length > 0) {
-    sections.push({
-      title: 'Continue Reading',
-      data: currentlyReading,
-    });
-  }
-  sections.push({
-    title: 'Recently Added',
-    data: recentlyAdded,
-  });
+    
+    // 1. Recently Read Section (Top Priority)
+    if (recentlyRead.length > 0) {
+      sections.push({
+        title: 'Recently Read',
+        data: recentlyRead,
+        priority: 1,
+      });
+    }
+    
+    // 2. Bookmarked Section (Secondary Priority)
+    if (bookmarkedComics.length > 0) {
+      sections.push({
+        title: 'Bookmarked Comics',
+        data: bookmarkedComics,
+        priority: 2,
+      });
+    }
+    
+    // 3. Main Comics Section (Tertiary Priority)
+    if (mainComics.length > 0) {
+      sections.push({
+        title: 'All Comics',
+        data: mainComics,
+        priority: 3,
+      });
+    }
+    
+    // 4. Read Section (Bottom Priority)
+    if (completedComics.length > 0) {
+      sections.push({
+        title: 'Completed',
+        data: completedComics,
+        priority: 4,
+        isCompleted: true, // Flag for visual distinction
+      });
+    }
 
   return (
     <>
@@ -75,17 +115,25 @@ const HomeScreen = () => {
           </View>
         )}
         contentContainerStyle={styles.contentContainer}
-      renderItem={({ item }) => (
+      renderItem={({ item: section }) => (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{item.title}</Text>
-          {item.data.length > 0 ? (
+          <Text style={[
+            styles.sectionTitle,
+            section.isCompleted && styles.completedSectionTitle
+          ]}>
+            {section.title}
+          </Text>
+          {section.data.length > 0 ? (
             <FlatList
-              data={item.data}
+              data={section.data}
               numColumns={3}
               keyExtractor={(comic) => comic.id}
               renderItem={({ item: comic }) => (
                 <TouchableOpacity
-                  style={styles.comicCard}
+                  style={[
+                    styles.comicCard,
+                    section.isCompleted && styles.completedComicCard
+                  ]}
                   onPress={() => {
                     navigation.navigate('ComicReader', { comic: comic });
                   }}
@@ -108,18 +156,43 @@ const HomeScreen = () => {
                   }}
                 >
                   {comic.coverImage ? (
-                    <Image source={{ uri: comic.coverImage }} style={styles.coverImage} contentFit="contain" />
+                    <Image 
+                      source={{ uri: comic.coverImage }} 
+                      style={[
+                        styles.coverImage,
+                        section.isCompleted && styles.completedCoverImage
+                      ]} 
+                      contentFit="contain" 
+                    />
                   ) : (
-                    <View style={[styles.placeholderCover, { opacity: 0.5 }]}>
+                    <View style={[
+                      styles.placeholderCover, 
+                      { opacity: section.isCompleted ? 0.3 : 0.5 }
+                    ]}>
                       <SvgXml xml={fallbackSvg} width="80" height="120" />
                       <Text style={styles.comicTitleOnPlaceholder}>{comic.title}</Text>
                     </View>
                   )}
                   <View style={styles.progressContainer}>
-                    <View style={styles.progressSquircle}>
-                      <Text style={styles.progressText}>{Math.round(comic.progress)}%</Text>
+                    <View style={[
+                      styles.progressSquircle,
+                      section.isCompleted && styles.completedProgressSquircle
+                    ]}>
+                      <Text style={[
+                        styles.progressText,
+                        section.isCompleted && styles.completedProgressText
+                      ]}>
+                        {Math.round(comic.progress)}%
+                      </Text>
                     </View>
                   </View>
+                  {hasBookmarks(comic.id) && (
+                    <View style={styles.bookmarkContainer}>
+                      <View style={styles.bookmarkSquircle}>
+                        <Icon source="bookmark" size={16} color="#FFC400" />
+                      </View>
+                    </View>
+                  )}
                 </TouchableOpacity>
               )}
             />
@@ -205,6 +278,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: 'bold',
   },
+  bookmarkContainer: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+  },
+  bookmarkSquircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   emptyState: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -234,6 +320,23 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#ccc',
     textAlign: 'center',
+  },
+  // Completed comics styles for visual distinction
+  completedSectionTitle: {
+    opacity: 0.7,
+    color: '#ccc',
+  },
+  completedComicCard: {
+    opacity: 0.6,
+  },
+  completedCoverImage: {
+    opacity: 0.5,
+  },
+  completedProgressSquircle: {
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  completedProgressText: {
+    color: '#ccc',
   },
 });
 
